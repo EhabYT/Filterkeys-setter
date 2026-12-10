@@ -85,8 +85,8 @@ covers the rest.
       with a line through it, or a black or white strip running behind a
       slider means that control stopped receiving its colours -- the
       painters for most of them, `WM_CTLCOLORSTATIC` for the two bands. The
-      one exception is the test field's cue banner: comctl32 draws that text
-      in the system grey by design, and no message changes it.
+      test field's cue banner is in the secondary tone, not the system grey;
+      it disappears as soon as the field has focus or text.
 - [ ] Hovering a check box lightens its indicator, holding the mouse
       button down darkens it, and the keyboard focus draws a dotted
       rectangle around the caption -- the same three states the push

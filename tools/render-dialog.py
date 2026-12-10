@@ -74,7 +74,7 @@ SAMPLE = {
     "IDC_TEST_EDIT": "Type here to try the new repeat rate",
     "IDC_CHARS_PER_SEC": "(50.0 per second)",
     "IDC_FLAGVAL": "Flags: 59 (0x3B)",
-    "IDC_STATUS": "FilterKeys on: ignore 0 / delay 250 / repeat 20 ms",
+    "IDC_STATUS": "On: ignore 0 ms, delay 250 ms, repeat 20 ms",
 }
 
 CHECKED = {"IDC_ON", "IDC_AVAILABLE", "IDC_HOTKEYACTIVE", "IDC_HOTKEYSOUND",
@@ -253,6 +253,19 @@ class Canvas:
         else:
             self.label((x0, y), s, "lm", colour, font)
 
+    def status_dot(self, rect):
+        """The dot the dialog paints beside the status line.
+
+        It is not a control in the resource, so the preview has to reproduce
+        the same geometry the painter derives from the label's height.
+        """
+        x0, y0, x1, y1 = self.box(rect)
+        d = max(self.px(3), (y1 - y0) / 3)
+        cx = x0 - d - d
+        cy = (y0 + y1) / 2
+        self.d.ellipse([cx, cy - d / 2, cx + d, cy + d / 2],
+                       fill=self.pal["accent"])
+
     def groupbox(self, rect, caption):
         x0, y0, x1, y1 = self.box(rect)
         # The program draws the frame in the muted accent (see
@@ -282,12 +295,12 @@ class Canvas:
         t = max(0.0, min(1.0, (y - self.top) / max(1, self.h - self.top - 1)))
         return self._gradient(t)
 
-    def edit(self, rect, value):
+    def edit(self, rect, value, colour=None):
         x0, y0, x1, y1 = self.box(rect)
         self.d.rectangle([x0, y0, x1, y1], fill=self.pal["surface"],
                          outline=self.pal["accent_muted"], width=max(1, self.k // 2))
         self.d.text((x0 + self.px(4), (y0 + y1) / 2), value, font=self.font,
-                    fill=self.pal["text"], anchor="lm")
+                    fill=colour or self.pal["text"], anchor="lm")
 
     def button(self, rect, caption, default=False):
         x0, y0, x1, y1 = self.box(rect)
@@ -417,12 +430,20 @@ def render(rc_path, theme, out_path, dialog="IDD_FILTERKEYSSETTER_DIALOG",
         if kind == "ICON":
             c.icon(rect, os.path.join(ROOT, "res", "logo.png"))
         elif kind == "EDITTEXT":
-            c.edit(rect, SAMPLE.get(cid, ""))
+            # The test field's sample is its cue banner, which the dialog
+            # paints in the secondary tone over the system's grey one.
+            cue = (cid == "IDC_TEST_EDIT")
+            c.edit(rect, SAMPLE.get(cid, ""),
+                   colour=pal["secondary"] if cue else None)
         elif kind in ("PUSHBUTTON", "DEFPUSHBUTTON"):
             c.button(rect, text, default=(kind == "DEFPUSHBUTTON"))
         elif kind in ("LTEXT", "RTEXT", "CTEXT"):
             align = {"LTEXT": "left", "RTEXT": "right", "CTEXT": "center"}[kind]
-            colour = pal["secondary"] if cid in SAMPLE else pal["text"]
+            if cid == "IDC_STATUS":
+                c.status_dot(rect)
+                colour = pal["text"]
+            else:
+                colour = pal["secondary"] if cid in SAMPLE else pal["text"]
             c.text(rect, SAMPLE.get(cid, text), align=align, colour=colour)
         elif ctl["class"] == "msctls_trackbar32":
             c.slider(rect, THUMB.get(cid, 0.5))

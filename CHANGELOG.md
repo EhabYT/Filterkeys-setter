@@ -4,6 +4,21 @@ All notable changes to FilterKeys Setter. The entry for the current version
 is also the text of its GitHub release; keep the two in step when publishing
 (see [docs/RELEASE.md](docs/RELEASE.md)).
 
+## Unreleased
+
+- **The status line says on or off at a glance.** A dot painted on the dialog
+  background, not a control, is filled in the accent colour while FilterKeys
+  is on and hollow while it is off. The line now reads
+  "On: ignore 0 ms, delay 250 ms, repeat 20 ms" and uses the primary text
+  colour while FilterKeys is active.
+- **The right column ends level with the left.** *When applied* grew to the
+  height of *Settings*, so the two columns share a bottom edge. No control was
+  added, removed or reordered.
+- **The test field's hint is legible.** The cue banner is still installed --
+  it names the empty field for a screen reader -- but the dialog paints the
+  same line in the palette's secondary tone instead of comctl32's system
+  grey, on the same baseline typed text will use.
+
 ## 1.11 -- 2026-10-14
 
 FilterKeys Setter 1.11 — the first release since 1.10, and a large one.

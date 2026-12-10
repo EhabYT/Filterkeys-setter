@@ -34,6 +34,34 @@ private:
 };
 
 
+// The test field's cue banner is the one text comctl32 draws in the system
+// grey. EM_SETCUEBANNER has no colour argument, and dropping the banner would
+// drop the empty field's accessible name with it. This subclass keeps the
+// native banner installed and covers its pixels with the same text in the
+// palette's secondary tone, in the formatting rectangle the control itself
+// uses. Under high contrast it leaves the native painting alone.
+class CCueEdit : public CEdit
+{
+public:
+	CCueEdit() : m_pTheme(NULL) {}
+
+	void SetTheme(const CTheme* pTheme) { m_pTheme = pTheme; }
+	void SetCueText(const CString& strCue);
+
+protected:
+	afx_msg void OnPaint();
+	afx_msg LRESULT OnPrintClient(WPARAM wParam, LPARAM lParam);
+	DECLARE_MESSAGE_MAP()
+
+private:
+	bool ShouldPaintCue();
+	void PaintCue(CDC& dc);
+
+	const CTheme* m_pTheme;
+	CString m_strCue;
+};
+
+
 // CFilterKeysSetterDlg dialog
 class CFilterKeysSetterDlg : public CDialog
 {
@@ -70,6 +98,20 @@ protected:
 	void ApplyTheme();
 	void ApplyThemeToChildren();
 	void RefreshThemeFromSystem();
+
+	// The status dot is painted on the dialog background rather than being a
+	// control of its own. A decorative static would be exposed to screen
+	// readers and announced next to the status line that already says the
+	// same thing.
+	enum class StatusState
+	{
+		Off,
+		On,
+		Unreadable,
+	};
+
+	void PaintStatusIndicator(CDC& dc);
+	CRect StatusIndicatorRect();
 
 	// Slider <-> edit box synchronisation
 	void InitSliders();
@@ -141,7 +183,7 @@ protected:
 	CEdit m_editDelay;
 	CEdit m_editRepeat;
 	CEdit m_editBounce;
-	CEdit m_editTest;
+	CCueEdit m_editTest;
 
 	CStatic m_staticFlagVal;
 	CStatic m_staticCharsPerSec;
@@ -166,6 +208,9 @@ protected:
 
 	// Guards against the slider and the edit box updating each other in a loop.
 	bool m_bSyncingSlider;
+
+	// What the status line and the dot beside it currently say.
+	StatusState m_statusState;
 
 public:
 };

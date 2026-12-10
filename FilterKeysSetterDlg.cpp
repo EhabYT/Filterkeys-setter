@@ -420,6 +420,92 @@ LRESULT CThemedGroupBox::OnPrintClient(WPARAM wParam, LPARAM /*lParam*/)
 	return 0;
 }
 
+BEGIN_MESSAGE_MAP(CCueEdit, CEdit)
+	ON_WM_PAINT()
+	ON_MESSAGE(WM_PRINTCLIENT, OnPrintClient)
+END_MESSAGE_MAP()
+
+void CCueEdit::SetCueText(const CString& strCue)
+{
+	m_strCue = strCue;
+
+	// The native banner is not what is seen any more, but it is still what a
+	// screen reader reads: the accessible name of the empty field comes from
+	// the text installed with EM_SETCUEBANNER. FALSE hides it on focus, the
+	// way a cue banner normally behaves -- and keeps it out of the way of an
+	// IME composition, which starts with an empty window text.
+	SendMessage(EM_SETCUEBANNER, FALSE,
+	            reinterpret_cast<LPARAM>(m_strCue.GetString()));
+	Invalidate(FALSE);
+}
+
+bool CCueEdit::ShouldPaintCue()
+{
+	return m_pTheme != NULL && m_pTheme->IsBranded() && IsWindowEnabled()
+	    && ::GetFocus() != GetSafeHwnd()
+	    && GetWindowTextLength() == 0 && !m_strCue.IsEmpty();
+}
+
+// Called after the control has drawn itself, so the system grey banner is
+// already on the screen and is covered here. A fresh CClientDC is deliberate:
+// the update region has been validated by Default() and a CPaintDC would
+// clip the repaint away.
+void CCueEdit::OnPaint()
+{
+	Default();
+
+	if (!ShouldPaintCue()) {
+		return;
+	}
+
+	CClientDC dc(this);
+	PaintCue(dc);
+}
+
+// A capture through PrintWindow takes the same path as the screen, so the
+// overlay has to be painted into the caller's DC as well.
+LRESULT CCueEdit::OnPrintClient(WPARAM wParam, LPARAM /*lParam*/)
+{
+	const LRESULT result = Default();
+
+	if (!ShouldPaintCue()) {
+		return result;
+	}
+
+	CDC* pDC = CDC::FromHandle(reinterpret_cast<HDC>(wParam));
+	if (pDC != NULL) {
+		PaintCue(*pDC);
+	}
+	return result;
+}
+
+void CCueEdit::PaintCue(CDC& dc)
+{
+	CRect rc;
+	GetClientRect(&rc);
+	dc.FillSolidRect(rc, m_pTheme->Palette().clrSurface);
+
+	// The formatting rectangle the edit uses for its own text: it carries
+	// the internal margin and the line typed text will sit on.
+	CRect rcText(rc);
+	SendMessage(EM_GETRECT, 0, reinterpret_cast<LPARAM>(&rcText));
+
+	CFont* pFont = GetFont();
+	CFont* pOldFont = (pFont != NULL) ? dc.SelectObject(pFont) : NULL;
+
+	const int oldBkMode = dc.SetBkMode(TRANSPARENT);
+	const COLORREF oldText = dc.SetTextColor(m_pTheme->Palette().clrTextSecondary);
+	dc.DrawText(m_strCue, rcText,
+	            DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS
+	            | DT_NOPREFIX);
+	dc.SetTextColor(oldText);
+	dc.SetBkMode(oldBkMode);
+
+	if (pOldFont != NULL) {
+		dc.SelectObject(pOldFont);
+	}
+}
+
 // CAboutDlg dialog used for App About
 
 class CAboutDlg : public CDialog
@@ -526,6 +612,7 @@ CFilterKeysSetterDlg::CFilterKeysSetterDlg(CWnd* pParent /*=NULL*/)
 	, m_bSendChange(FALSE)
 	, m_bSyncingSlider(false)
 	, m_bHaveOriginal(false)
+	, m_statusState(StatusState::Unreadable)
 {
 	ZeroMemory(&m_fkOriginal, sizeof(m_fkOriginal));
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
@@ -746,11 +833,12 @@ BOOL CFilterKeysSetterDlg::OnInitDialog()
 	// it names the control for accessibility and tells a sighted user what
 	// the empty box is for, in one line.
 	//
-	// Sent as the message rather than through CEdit::SetCueBannerText, which
-	// this MFC does not carry. The second argument is BOOL show when focused.
-	m_editTest.SendMessage(EM_SETCUEBANNER, TRUE,
-	                       reinterpret_cast<LPARAM>(
-	                           _T("Type here to try the new repeat rate")));
+	// CCueEdit keeps that banner for the accessible name and paints the same
+	// line in the secondary tone, because comctl32 would draw it in the
+	// system grey. EM_SETCUEBANNER is sent from there; this MFC does not
+	// carry CEdit::SetCueBannerText.
+	m_editTest.SetTheme(&m_theme);
+	m_editTest.SetCueText(_T("Type here to try the new repeat rate"));
 
 	RefreshThemeFromSystem();
 
@@ -1099,6 +1187,7 @@ BOOL CFilterKeysSetterDlg::OnEraseBkgnd(CDC* pDC)
 	GetClientRect(&rect);
 	m_theme.PaintBackground(*pDC, rect);
 	PaintEditFrames(*pDC);
+	PaintStatusIndicator(*pDC);
 	return TRUE;
 }
 
@@ -1127,6 +1216,76 @@ void CFilterKeysSetterDlg::PaintEditFrames(CDC& dc)
 		rc.InflateRect(1, 1);
 		dc.Draw3dRect(rc, clrFrame, clrFrame);
 	}
+}
+
+// The status line starts with a dot that tells on from off before the words
+// do. It is painted on the dialog background instead of being a static of its
+// own: a decorative control would enter the accessibility tree and be read
+// out next to the line that already says the same thing.
+CRect CFilterKeysSetterDlg::StatusIndicatorRect()
+{
+	CRect rc(0, 0, 0, 0);
+	if (!::IsWindow(m_staticStatus.GetSafeHwnd())) {
+		return rc;
+	}
+
+	CRect rcLabel;
+	m_staticStatus.GetWindowRect(&rcLabel);
+	ScreenToClient(&rcLabel);
+
+	// The label is already sized by the dialog font, so a fraction of its
+	// height scales with DPI without asking for the monitor's DPI at all.
+	const int diameter = max(6, rcLabel.Height() / 3);
+	const int left = max(0, rcLabel.left - diameter - diameter);
+	const int top = rcLabel.CenterPoint().y - diameter / 2;
+	rc.SetRect(left, top, left + diameter, top + diameter);
+	return rc;
+}
+
+void CFilterKeysSetterDlg::PaintStatusIndicator(CDC& dc)
+{
+	if (!m_theme.IsBranded()) {
+		return;
+	}
+
+	const CRect rc = StatusIndicatorRect();
+	if (rc.IsRectEmpty()) {
+		return;
+	}
+
+	const ThemePalette& pal = m_theme.Palette();
+	COLORREF clr;
+	switch (m_statusState) {
+	case StatusState::On:
+		clr = pal.clrAccent;
+		break;
+	case StatusState::Off:
+		clr = pal.clrAccentMuted;
+		break;
+	default:
+		clr = pal.clrTextSecondary;
+		break;
+	}
+
+	const int oldBkMode = dc.SetBkMode(TRANSPARENT);
+	CPen pen(PS_SOLID, max(1, rc.Width() / 7), clr);
+	CPen* const pOldPen = dc.SelectObject(&pen);
+
+	if (m_statusState == StatusState::On) {
+		CBrush brush(clr);
+		CBrush* const pOldBrush = dc.SelectObject(&brush);
+		dc.Ellipse(rc);
+		dc.SelectObject(pOldBrush);
+	}
+	else {
+		HGDIOBJ hOldBrush = ::SelectObject(dc.GetSafeHdc(),
+		                                   ::GetStockObject(NULL_BRUSH));
+		dc.Ellipse(rc);
+		::SelectObject(dc.GetSafeHdc(), hOldBrush);
+	}
+
+	dc.SelectObject(pOldPen);
+	dc.SetBkMode(oldBkMode);
 }
 
 HBRUSH CFilterKeysSetterDlg::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
@@ -1178,9 +1337,12 @@ HBRUSH CFilterKeysSetterDlg::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
 	}
 
 	if (nCtlColor == CTLCOLOR_STATIC || nCtlColor == CTLCOLOR_BTN) {
-		// Secondary colour for the two computed read-only readouts.
+		// Secondary colour for the two computed read-only readouts. The
+		// status line joins them while FilterKeys is off; while it is on the
+		// primary tone lets the dot carry the state at a glance.
 		const bool secondary = (id == IDC_CHARS_PER_SEC || id == IDC_FLAGVAL
-		                     || id == IDC_STATUS);
+		                     || (id == IDC_STATUS
+		                         && m_statusState != StatusState::On));
 		pDC->SetTextColor(secondary ? pal.clrTextSecondary : pal.clrText);
 		pDC->SetBkMode(TRANSPARENT);
 		return (HBRUSH)::GetStockObject(HOLLOW_BRUSH);
@@ -1508,20 +1670,25 @@ void CFilterKeysSetterDlg::UpdateStatus()
 
 	FILTERKEYS fk = { sizeof(FILTERKEYS) };
 	CString s;
+	StatusState state = StatusState::Unreadable;
 
 	if (SystemParametersInfo(SPI_GETFILTERKEYS, sizeof(FILTERKEYS), &fk, 0)) {
 		if (fk.dwFlags & FKF_FILTERKEYSON) {
+			state = StatusState::On;
 			if (fk.iBounceMSec) {
-				s.Format(_T("FilterKeys on: bounce time %d ms"), fk.iBounceMSec);
+				s.Format(_T("On: bounce time %d ms"), fk.iBounceMSec);
 			}
 			else {
-				// Kept short so it fits the status line without ellipsis even
-				// at four digits per value.
-				s.Format(_T("FilterKeys on: ignore %d / delay %d / repeat %d ms"),
+				// The dot already shows the state; the word keeps the line
+				// self-contained for screen readers. Units on each value so it
+				// reads as a sentence, and short enough for the 208-DLU label
+				// without ellipsis even when every value is 1000.
+				s.Format(_T("On: ignore %d ms, delay %d ms, repeat %d ms"),
 				         fk.iWaitMSec, fk.iDelayMSec, fk.iRepeatMSec);
 			}
 		}
 		else {
+			state = StatusState::Off;
 			s = _T("FilterKeys is off");
 		}
 	}
@@ -1529,7 +1696,20 @@ void CFilterKeysSetterDlg::UpdateStatus()
 		s = _T("Current FilterKeys state could not be read");
 	}
 
+	// The dot and the line have to change in one pass: SetReadout() repaints
+	// only the label, while the dot sits beside it on the dialog background.
+	const bool stateChanged = (state != m_statusState);
+	m_statusState = state;
+
 	SetReadout(m_staticStatus, s);
+
+	if (stateChanged) {
+		CRect rc = StatusIndicatorRect();
+		if (!rc.IsRectEmpty()) {
+			RedrawWindow(&rc, NULL,
+			             RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+		}
+	}
 }
 
 // A static control is not in the tab order, so a screen reader passes it

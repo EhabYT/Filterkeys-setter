@@ -105,8 +105,8 @@ CASES = [
      "unknown control ID"),
 
     ("tool tip on a static without SS_NOTIFY", MAP, RC,
-     'IDC_STATUS,6,240,216,12,SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOTIFY',
-     'IDC_STATUS,6,240,216,12,SS_CENTERIMAGE | SS_ENDELLIPSIS',
+     'IDC_STATUS,14,240,208,12,SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOTIFY',
+     'IDC_STATUS,14,240,208,12,SS_CENTERIMAGE | SS_ENDELLIPSIS',
      "the static has no"),
 
     ("custom drawn control detached from the visual style", MAP, "Theme.cpp",

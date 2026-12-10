@@ -348,9 +348,11 @@ python tools\render-dialog.py --dialog about
 It shares its parser with the layout checker, so the geometry in
 `docs/img/dialog-dark.png` and `docs/img/dialog-light.png` is the geometry in
 `FilterKeysSetter.rc`: if a control is moved, the picture moves with it on the
-next run. What it cannot show is the dialog font (Segoe UI is not available
-outside Windows) and the native chrome of the common controls. It is a layout
-preview and a stand-in for the README, not a substitute for a screenshot.
+next run. The status dot is drawn too, from the same rule the dialog uses,
+although it is not a control in the resource. What the preview cannot show is
+the dialog font (Segoe UI is not available outside Windows) and the native
+chrome of the common controls. It is a layout preview and a stand-in for the
+README, not a substitute for a screenshot.
 
 The About box is drawn the same way, which is the only picture there is of
 the claim in the table at the top of this file that it follows the theme:
@@ -985,6 +987,27 @@ palette's own disabled tone, legible, and the same change in both themes. The
 two sliders keep the real disabled state, because a trackbar draws no text --
 only a thumb, which now changes colour with the state.
 
+## The hint in the test field
+
+The test field is the one input with no label of its own; the hint in the
+empty box names it for a screen reader and tells a sighted user what to do
+with it. comctl32 draws that cue banner in `COLOR_GRAYTEXT`, the one grey
+neither palette contains, and `EM_SETCUEBANNER` has no argument for the
+colour.
+
+`CCueEdit` leaves the native banner in place -- its text is the accessible
+name an empty edit otherwise lacks -- and paints over it. After the edit
+control has drawn itself, the client area is refilled in `clrSurface` and
+the same string is drawn in `clrTextSecondary`, into the rectangle
+`EM_GETRECT` reports. That is the rectangle the control itself formats
+typed text in, so the hint sits on the same line the first character will
+occupy and does not jump when the user starts typing. Like a standard cue
+banner, it is shown only while the field is empty and unfocused; that also
+keeps it away from an IME composition, which begins with empty window
+text. The overlay runs only while the brand palette is active; under high
+contrast the system's own banner is left alone. `WM_PRINTCLIENT` takes the
+same path, so a `PrintWindow` capture shows what the screen shows.
+
 ## The states a hand-drawn control has to remember
 
 A painter replaces the style engine completely, so every state the engine
@@ -1321,12 +1344,13 @@ the maintenance one -- five painters in `FilterKeysSetterDlg.cpp` reproduce
 behaviour the theme engine would have given for free, and they only cover
 the states this dialog actually reaches.
 
-**One grey is not ours to remove.** The test field's cue banner -- the hint
-that names the field for a screen reader and tells a sighted user what the
-empty box is for -- is drawn by comctl32 in the system's `COLOR_GRAYTEXT`,
-and the edit control offers no message that sets that colour. Keeping the
-field free of grey would mean drawing the hint by hand, at the price of the
-accessible name that was the whole reason for it. The grey stays.
+**The cue banner is painted twice.** `EM_SETCUEBANNER` cannot set a colour,
+so `CCueEdit` lets comctl32 draw its grey banner and covers it in the same
+paint pass with the palette's secondary tone. The native text stays because
+it is the empty field's accessible name; the visible pixels are the
+dialog's. A future refactor that draws the hint without installing the
+banner would trade that name away for no colour the palette does not
+already have.
 
 **System DPI, not per-monitor.** Per-monitor v2 requires handling
 `WM_DPICHANGED` and rebuilding fonts and layout at runtime, which this dialog
@@ -1438,6 +1462,27 @@ with them. Two switches do the job instead, both one line:
 
 Users can clear their own preference by deleting
 `HKEY_CURRENT_USER\Software\FilterKeysSetter`.
+
+## The state at a glance
+
+The status line now opens with a dot. It is painted on the dialog background
+by `PaintStatusIndicator()`, not created as a static, for the same reason the
+status line itself goes through `SetReadout()`: a decorative control would
+enter the accessibility tree and be announced next to the line that already
+carries the state. The dot is filled in `clrAccent` while FilterKeys is on, a
+hollow `clrAccentMuted` outline while it is off, and a hollow `clrTextSecondary`
+outline when the state could not be read. Its diameter is a third of the
+label's height, so it follows the dialog font instead of assuming 96 DPI.
+
+The line itself reads "On: ignore 0 ms, delay 250 ms, repeat 20 ms" and takes
+the primary text colour while FilterKeys is active; off and unreadable stay in
+`clrTextSecondary`. The word *On* keeps the line self-contained for screen
+readers, and the shortened form still fits the 208-DLU label without ellipsis
+when every value is 1000. The *When applied* frame grew from 40
+to 48 DLU so its bottom edge lines up with *Settings*, and its two check boxes
+moved down with it. No control was added, removed or reordered, so the tab
+order, `DDX_Radio` and every tool tip are untouched; `tools/selftest.py`
+follows the status control's new rectangle.
 
 ## Still open
 

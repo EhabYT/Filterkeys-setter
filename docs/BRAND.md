@@ -57,10 +57,10 @@ here because the checker insists, which is the point of the rule.
 3. **No greys.** Not in text, not in borders, not in disabled states. The
    non-client sunken edge of the edit boxes was removed for this reason
    alone; see *The grey trench around the edit boxes* in
-   [UI-UPGRADE.md](UI-UPGRADE.md). One grey is left, and it is not ours to
-   set: the test field's cue banner is drawn by comctl32 in
-   `COLOR_GRAYTEXT`, and it is kept because it is the field's accessible
-   name.
+   [UI-UPGRADE.md](UI-UPGRADE.md). The test field's cue banner, the one
+   text comctl32 draws in `COLOR_GRAYTEXT`, is repainted by the dialog in
+   the secondary tone; the native banner stays installed only as the
+   field's accessible name, and its grey never reaches the screen.
 4. **Contrast decides ties.** Where the identity and legibility disagree,
    legibility wins and the departure is written down. There are two:
    `#A8BBD6` above, and `#3778B5` as disabled text in the light theme at
